@@ -1,11 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Circle, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { POI_CATEGORIES } from './constants';
+import { POI_CATEGORIES, WALK_TYPE_COLORS } from './constants';
 import { distanceMeters, formatDistance } from './overpass';
 
-// Fix Leaflet default marker icon paths broken by Vite bundling
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
@@ -24,43 +23,35 @@ function createEmojiIcon(emoji) {
 
 function RecenterMap({ lat, lon }) {
   const map = useMap();
-  const prevRef = useRef(null);
+  const prev = useRef(null);
   useEffect(() => {
     const key = `${lat},${lon}`;
-    if (prevRef.current !== key) {
-      map.setView([lat, lon], map.getZoom());
-      prevRef.current = key;
-    }
+    if (prev.current !== key) { map.setView([lat, lon], map.getZoom()); prev.current = key; }
   }, [lat, lon, map]);
   return null;
 }
 
-export default function MapView({ location, radius, pois, activeCats, selectedPoi, onSelectPoi }) {
+export default function MapView({ location, radius, pois, activeCats, routes, walkType }) {
   const osKey = import.meta.env.VITE_OS_API_KEY;
+  const routeColor = WALK_TYPE_COLORS[walkType] || '#3B82F6';
 
   const tileUrl = osKey
-    ? `https://api.os.uk/maps/raster/v1/zxy/Leisure_27700/{z}/{x}/{y}.png?key=${osKey}`
+    ? `https://api.os.uk/maps/raster/v1/zxy/Outdoor_3857/{z}/{x}/{y}.png?key=${osKey}`
     : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-
   const tileAttrib = osKey
     ? '&copy; <a href="https://www.ordnancesurvey.co.uk">Ordnance Survey</a>'
-    : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+    : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 
   return (
-    <MapContainer
-      center={[location.lat, location.lon]}
-      zoom={14}
-      style={{ height: '100%', width: '100%' }}
-      zoomControl={true}
-    >
+    <MapContainer center={[location.lat, location.lon]} zoom={14} style={{ height: '100%', width: '100%' }}>
       <RecenterMap lat={location.lat} lon={location.lon} />
       <TileLayer url={tileUrl} attribution={tileAttrib} maxZoom={20} />
 
-      {/* Radius circle */}
+      {/* Search radius */}
       <Circle
         center={[location.lat, location.lon]}
         radius={radius}
-        pathOptions={{ color: '#3B82F6', fillColor: '#3B82F6', fillOpacity: 0.06, weight: 2 }}
+        pathOptions={{ color: routeColor, fillColor: routeColor, fillOpacity: 0.04, weight: 1.5, dashArray: '6 4' }}
       />
 
       {/* Current location */}
@@ -68,35 +59,36 @@ export default function MapView({ location, radius, pois, activeCats, selectedPo
         <Popup>You are here</Popup>
       </Marker>
 
+      {/* Named routes — drawn as coloured lines behind POI pins */}
+      {routes.map((route) =>
+        route.lines.map((coords, i) => (
+          <Polyline
+            key={`${route.id}-${i}`}
+            positions={coords}
+            pathOptions={{ color: routeColor, weight: 3, opacity: 0.55 }}
+          >
+            <Popup>
+              <strong>{route.name}</strong>
+              {route.ref && <> &nbsp;<span style={{ background: routeColor, color: '#fff', padding: '1px 5px', borderRadius: 3, fontSize: '0.8em' }}>{route.ref}</span></>}
+              {route.distance && <><br />{route.distance}</>}
+            </Popup>
+          </Polyline>
+        ))
+      )}
+
       {/* POI pins */}
       {pois
-        .filter((p) => activeCats.has(p.category))
+        .filter(p => activeCats.has(p.category))
         .map((poi) => {
           const cat = POI_CATEGORIES[poi.category];
           const dist = formatDistance(distanceMeters(location.lat, location.lon, poi.lat, poi.lon));
-          const name = poi.name || cat.label;
           return (
-            <Marker
-              key={poi.id}
-              position={[poi.lat, poi.lon]}
-              icon={createEmojiIcon(cat.emoji)}
-              eventHandlers={{ click: () => onSelectPoi(poi) }}
-            >
+            <Marker key={poi.id} position={[poi.lat, poi.lon]} icon={createEmojiIcon(cat.emoji)}>
               <Popup>
-                <strong>{name}</strong>
-                <br />
-                {cat.emoji} {cat.label}
-                <br />
-                📍 {dist} away
-                <br />
-                <a
-                  href={`https://www.openstreetmap.org/${poi.type}/${poi.osmId}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ fontSize: '0.8em' }}
-                >
-                  View on OSM
-                </a>
+                <strong>{poi.name || cat.label}</strong><br />
+                {cat.emoji} {cat.label}<br />
+                📍 {dist} away<br />
+                <a href={`https://www.openstreetmap.org/${poi.type}/${poi.osmId}`} target="_blank" rel="noreferrer" style={{ fontSize: '0.8em' }}>View on OSM ↗</a>
               </Popup>
             </Marker>
           );
