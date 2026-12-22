@@ -1,17 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
 
+const UNSUPPORTED = 'Geolocation not supported by your browser.';
+
 export function useLocation() {
   const [location, setLocation] = useState(null);
-  const [error, setError] = useState(null);
-  const [loading, setLoading] = useState(false);
+  // The first request starts on mount, so begin in the state it leads to.
+  const [error, setError] = useState(() => (navigator.geolocation ? null : UNSUPPORTED));
+  const [loading, setLoading] = useState(() => Boolean(navigator.geolocation));
 
-  const locate = useCallback(() => {
-    if (!navigator.geolocation) {
-      setError('Geolocation not supported by your browser.');
-      return;
-    }
-    setLoading(true);
-    setError(null);
+  const requestPosition = useCallback(() => {
+    if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setLocation({ lat: pos.coords.latitude, lon: pos.coords.longitude });
@@ -26,8 +24,15 @@ export function useLocation() {
   }, []);
 
   useEffect(() => {
-    locate();
-  }, [locate]);
+    requestPosition();
+  }, [requestPosition]);
 
-  return { location, error, loading, retry: locate };
+  function retry() {
+    if (!navigator.geolocation) return;
+    setLoading(true);
+    setError(null);
+    requestPosition();
+  }
+
+  return { location, error, loading, retry };
 }

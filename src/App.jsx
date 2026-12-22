@@ -18,6 +18,20 @@ function loadPref(key, fallback) {
   }
 }
 
+async function fetchAllPOIs(loc, rad) {
+  const allPois = [];
+  for (const [catId, cat] of Object.entries(POI_CATEGORIES)) {
+    const results = await fetchPOIs(loc.lat, loc.lon, rad, cat.queries);
+    results.forEach((p) => allPois.push({ ...p, category: catId }));
+  }
+  const seen = new Set();
+  return allPois.filter((p) => {
+    if (seen.has(p.id)) return false;
+    seen.add(p.id);
+    return true;
+  });
+}
+
 export default function App() {
   const { location, error: locError, loading: locLoading, retry: relocate } = useLocation();
   const [walkType, setWalkType] = useState(() => loadPref(LS_WALK_TYPE, 'dog'));
@@ -26,9 +40,9 @@ export default function App() {
     () => new Set(loadPref(LS_CATS, Object.keys(POI_CATEGORIES)))
   );
   const [pois, setPois] = useState([]);
-  const [fetching, setFetching] = useState(false);
+  // Starts true because the first load begins as soon as the location is known.
+  const [fetching, setFetching] = useState(true);
   const [fetchError, setFetchError] = useState(null);
-  const [selectedPoi, setSelectedPoi] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
 
   useEffect(() => { localStorage.setItem(LS_WALK_TYPE, JSON.stringify(walkType)); }, [walkType]);
@@ -37,32 +51,33 @@ export default function App() {
     localStorage.setItem(LS_CATS, JSON.stringify([...activeCats]));
   }, [activeCats]);
 
-  const loadPOIs = useCallback(async (loc, rad) => {
-    if (!loc) return;
-    setFetching(true);
-    setFetchError(null);
-    try {
-      const allPois = [];
-      for (const [catId, cat] of Object.entries(POI_CATEGORIES)) {
-        const results = await fetchPOIs(loc.lat, loc.lon, rad, cat.queries);
-        results.forEach((p) => allPois.push({ ...p, category: catId }));
-      }
-      const seen = new Set();
-      setPois(allPois.filter((p) => {
-        if (seen.has(p.id)) return false;
-        seen.add(p.id);
-        return true;
-      }));
-    } catch (e) {
-      setFetchError(e.message);
-    } finally {
-      setFetching(false);
-    }
+  const loadPOIs = useCallback((loc, rad) => {
+    fetchAllPOIs(loc, rad)
+      .then(setPois)
+      .catch((e) => setFetchError(e.message))
+      .finally(() => setFetching(false));
   }, []);
 
   useEffect(() => {
     if (location) loadPOIs(location, radius);
   }, [location, radius, loadPOIs]);
+
+  // Called by whatever triggers a load, rather than by the effect that runs it.
+  function markLoading() {
+    setFetching(true);
+    setFetchError(null);
+  }
+
+  function changeRadius(r) {
+    if (r === radius) return; // no new load would follow to clear the badge
+    markLoading();
+    setRadius(r);
+  }
+
+  function refresh() {
+    markLoading();
+    loadPOIs(location, radius);
+  }
 
   function toggleCat(id) {
     setActiveCats((prev) => {
@@ -105,7 +120,7 @@ export default function App() {
           <button className="btn-icon" onClick={() => setShowFilters((v) => !v)} title="Filters">
             ⚙️
           </button>
-          <button className="btn-icon" onClick={() => loadPOIs(location, radius)} title="Refresh">
+          <button className="btn-icon" onClick={refresh} title="Refresh">
             🔄
           </button>
         </div>
@@ -129,7 +144,7 @@ export default function App() {
           <button
             key={r}
             className={`radius-btn ${radius === r ? 'active' : ''}`}
-            onClick={() => setRadius(r)}
+            onClick={() => changeRadius(r)}
           >
             {r >= 1000 ? `${r / 1000}km` : `${r}m`}
           </button>
@@ -144,8 +159,6 @@ export default function App() {
             radius={radius}
             pois={pois}
             activeCats={activeCats}
-            selectedPoi={selectedPoi}
-            onSelectPoi={setSelectedPoi}
           />
         )}
       </div>
