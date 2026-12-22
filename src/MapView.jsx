@@ -35,7 +35,7 @@ function RecenterMap({ lat, lon }) {
   return null;
 }
 
-export default function MapView({ location, radius, pois, activeCats, selectedPoi, onSelectPoi }) {
+export default function MapView({ location, radius, pois, activeCats }) {
   const osKey = import.meta.env.VITE_OS_API_KEY;
 
   const tileUrl = osKey
@@ -80,7 +80,6 @@ export default function MapView({ location, radius, pois, activeCats, selectedPo
               key={poi.id}
               position={[poi.lat, poi.lon]}
               icon={createEmojiIcon(cat.emoji)}
-              eventHandlers={{ click: () => onSelectPoi(poi) }}
             >
               <Popup>
                 <strong>{name}</strong>
